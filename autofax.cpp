@@ -7869,6 +7869,15 @@ void hhcl::dober(const string& quvz, map<string,string>& fdn,uchar wann,stringst
 {
 	hLog(violetts+"dober()"+schwarz);
 	string meld;
+	// Ziel fuer nachweislich gesandte Dateien: nur das letzte Zielverzeichnis (ohne Muster, z.B. gefaxt), damit alte Dateien
+	// mit Zielmuster (z.B. Arztbrief) nicht noch einmal ins Hauptverzeichnis und damit in den Dokumentimport geraten (30.12.26)
+	string gefvz;
+	for(auto zmakt: zmsp) {
+		if (zmakt->obmusterleer()) {
+			gefvz=zmakt->ziel;
+			break;
+		}
+	}
 	map<string,string>::iterator fit; // Iterator dafuer
 	////  for(fit=fdn.begin();fit!=fdn.end();++fit) _out<<blau<<*fit<<schwarz<<endl;
 	// die Dateien, die in outa stehen, je nach Erfolgskennzeichen in das Zielverzeichnis oder das Gescheitertenverzeichnis verschieben
@@ -7876,7 +7885,8 @@ void hhcl::dober(const string& quvz, map<string,string>& fdn,uchar wann,stringst
 		string sql;
 		switch (runde) {
 			case 0: sql="SELECT id p0, original p1, origvu p2 FROM `"+spooltab+"`"; break;
-			case 1: sql="SELECT eind p0, docname p1, Erfolg p2 FROM `"+touta+"`"; break;
+			// der juengste Eintrag zu einem Dateinamen entscheidet
+			case 1: sql="SELECT eind p0, docname p1, Erfolg p2 FROM `"+touta+"` ORDER BY eind DESC"; break;
 		} //     switch (runde)
 		RS rsp(My,sql,aktc,ZDB);
 		char ***cerg;
@@ -7916,7 +7926,7 @@ void hhcl::dober(const string& quvz, map<string,string>& fdn,uchar wann,stringst
 									////                        if (runde==1) zlvz=getzielvz(qdt); else if (runde==2) zlvz=ngvz;
 									if (runde==1) {
 										if (*cjj(cerg,2)=='1') 
-											zlvz=getzielvz(qdt); 
+											zlvz=gefvz; 
 										else if (*cjj(cerg,2)=='0') {
 											obgescheitert=1;
 											zlvz=ngvz; // Erfolgskennzeichen, Ziel, gescheitert
@@ -7965,14 +7975,14 @@ void hhcl::dober(const string& quvz, map<string,string>& fdn,uchar wann,stringst
 		for(fit=fdn.end();;) {
 			--fit;
 			fitnr++;
-			const string qdt{fit->first},datei{fit->second}; //  qdt{quvz+vtz+*fit};
+			const string qdt{fit->second},datei{fit->first}; // fdn: Dateiname -> Pfad; qdt = Pfad, datei = Dateiname (bis 30.12.26 vertauscht)
 			string sql;   
 			////			transform(fit->begin(),fit->end(),std::back_inserter(gross),::toupper);
 			const string gross{boost::locale::to_upper(datei, loc)};
 			if (gross.find(".PDF")==gross.length()-4) {
-				sql=sqlr+"original = '"+datei+"'";
+				sql=sqlr+"original = '"+datei+"' ORDER BY id DESC"; // juengster Auftrag entscheidet
 			} else {
-				sql=sqlr+"origvu = '"+datei+"'";
+				sql=sqlr+"origvu = '"+datei+"' ORDER BY id DESC";
 			}
 			RS rsp(My,sql,aktc,ZDB);
 			char ***cerg;
@@ -7989,7 +7999,7 @@ void hhcl::dober(const string& quvz, map<string,string>& fdn,uchar wann,stringst
 				if (*cjj(cerg,1)) {
 					if (hmisslp->find(cjj(cerg,1))!=hmisslp->end()) { // wenn Datenbankeintrag in der sortierten Menge der Dateinamen enthalten
 						hstand=1;
-					} else if (hgelup->find(cjj(cerg,0))!=hgelup->end()) { // wenn Datenbankeintrag in der sortierten Menge der Dateinamen enthalten
+					} else if (hgelup->find(cjj(cerg,1))!=hgelup->end()) { // wenn Datenbankeintrag in der sortierten Menge der Dateinamen enthalten
 						hstand=2;
 					}
 				} // 				if (*cjj(cerg,1))
@@ -8019,8 +8029,8 @@ void hhcl::dober(const string& quvz, map<string,string>& fdn,uchar wann,stringst
 			uint vfehler{0};
 			string zdt;
 			if (cstand==2 || hstand==2) {
-				if (wann&1) {
-					zdt=verschiebe<vector<shared_ptr<zielmustercl>>>(qdt, zmsp, cuser,&vfehler, /*wieweiterzaehl=*/2,/*obverb=*/ausgp?0:1,/*oblog=*/1,ausgp);
+				if ((wann&1)&& !gefvz.empty()) {
+					zdt=verschiebe<string>(qdt, gefvz, cuser,&vfehler, /*wieweiterzaehl=*/2,/*obverb=*/ausgp?0:1,/*oblog=*/1,ausgp);
 				} // 				if (wann)
 				// wenn nicht im System nachweisbar, dann auch nicht umbenennen
 			} else {
@@ -8166,7 +8176,9 @@ void hhcl::bereinigevz(const size_t aktc/*=0*/)
 				} // 		if (!lstat(xferfaxlog.c_str(),&entryvz))
 			} // 	if (!xferfaxlog.empty())
 
-			dober(dsvz,fdn,/*wann=*/(!vru?3:(vru==1?2:1)),aktc?&ausg:0,aktc,&cmissl,&cgelu,&hmissl,&hgelu);
+			// seit 30.12.26: nur noch Dateien mit Sendebeleg aus Warte- und Gescheitertenverzeichnis ins Zielverzeichnis verschieben (wann=1);
+			// ohne eindeutigen Beleg liegen lassen und aus dem Zielverzeichnis (vru==1) nichts mehr herausholen (wann=0)
+			dober(dsvz,fdn,/*wann=*/(vru==1?0:1),aktc?&ausg:0,aktc,&cmissl,&cgelu,&hmissl,&hgelu);
 			// Zielverzeichnisse durch Verschieben alter Dateien in Jahres-Unterverzeichnisse gliedern
 			if (vru) {
 				rueck.clear();
